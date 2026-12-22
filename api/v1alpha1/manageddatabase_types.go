@@ -40,8 +40,7 @@ type ManagedDatabaseStatus struct {
 	// DatabaseID identifies the database in the provisioning API.
 	DatabaseID string `json:"databaseID,omitempty"`
 
-	// CreateAttemptedAt is set before a create request is sent. While it is set
-	// without a databaseID, a database may exist and no other one is requested.
+	// CreateAttemptedAt marks a sent create; without a databaseID, no other is sent.
 	CreateAttemptedAt *metav1.Time `json:"createAttemptedAt,omitempty"`
 }
 

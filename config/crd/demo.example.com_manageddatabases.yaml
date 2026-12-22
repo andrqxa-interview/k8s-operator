@@ -79,9 +79,8 @@ spec:
               external database.
             properties:
               createAttemptedAt:
-                description: |-
-                  CreateAttemptedAt is set before a create request is sent. While it is set
-                  without a databaseID, a database may exist and no other one is requested.
+                description: CreateAttemptedAt marks a sent create; without a databaseID,
+                  no other is sent.
                 format: date-time
                 type: string
               databaseID:

@@ -46,7 +46,8 @@ install:
 	@kubectl apply -f config/crd
 
 run:
-	@go run . -api-url http://localhost:$(PORT)
+	@go build -o bin/operator .
+	@exec ./bin/operator -api-url http://localhost:$(PORT)
 
 test:
 	@go test ./...

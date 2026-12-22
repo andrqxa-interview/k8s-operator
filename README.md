@@ -2,6 +2,65 @@
 
 We would much rather see 200 lines you can defend than 2000 you cannot.
 
+## Running the operator
+
+Needs Go 1.26+, Docker, `kind` and `kubectl`. Design choices are in [DECISIONS.md](DECISIONS.md).
+
+```sh
+make up        # cluster + provisioning API
+make install   # install the CRD
+make run       # run the operator; keeps the terminal, stop with Ctrl-C
+```
+
+In a second terminal:
+
+```sh
+kubectl apply -f config/samples/orders.yaml
+kubectl get manageddatabase
+kubectl wait --for=jsonpath='{.status.state}'=Ready manageddatabase/orders --timeout=2m
+kubectl get manageddatabase -o wide      # adds the endpoint
+kubectl describe manageddatabase orders  # status and message
+kubectl delete -f config/samples/orders.yaml
+make test
+```
+
+The API fails on purpose, so `wait` can time out: check `STATE`. `delete` waits while the resource is `Unknown` or deletion keeps failing.
+
+| STATE | Meaning |
+|---|---|
+| `Provisioning` | Being created; the message says why if a create is being retried |
+| `Ready` | Usable; `status.endpoint` holds the address |
+| `Failed` | Provisioning failed or the database disappeared; no new one is created |
+| `Unknown` | A human has to look: read the message |
+| `Deleting` | Deleting the database failed and is being retried |
+
+### Recovering from Unknown
+
+This applies when the status has no `databaseID`: the operator cannot tell whether the create worked, and will not try again by itself. It works the same while the resource is being deleted.
+
+First search for the database by name. This is a support tool for humans; the operator never calls it.
+
+```sh
+NAME="default-orders-$(kubectl get manageddatabase orders -o jsonpath='{.metadata.uid}')"
+curl -fsS http://localhost:8080/_debug/databases | grep -o "{[^{}]*\"name\":\"$NAME\"[^{}]*}"
+```
+
+**The database exists** (a line is printed): record its `id`. Check that the name matches, because deleting the resource deletes that database.
+
+```sh
+kubectl patch manageddatabase orders --subresource=status --type=merge -p '{"status":{"databaseID":"db-xxxxxxxx"}}'
+```
+
+**The database does not exist** (nothing is printed, and `curl` reports no error): remove the marker, and the operator creates it (or, if the resource is being deleted, releases it).
+
+```sh
+kubectl patch manageddatabase orders --subresource=status --type=merge -p '{"status":{"createAttemptedAt":null}}'
+```
+
+**Warning:** remove the marker only when you are sure there is no database, otherwise you get a second one.
+
+The operator picks up either change within a minute.
+
 ## What you are building
 
 This repository contains a running "provisioning API": a fake external service

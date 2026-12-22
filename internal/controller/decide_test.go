@@ -123,6 +123,12 @@ func TestTransitions(t *testing.T) {
 			if tt.message == nil && got.Message != "" {
 				t.Errorf("message %q, want none", got.Message)
 			}
+			if strings.Contains(got.Message, "old message") {
+				t.Errorf("old message survived in %q", got.Message)
+			}
+			if again := needsHuman(resource(got)); tt.name == "needs human" && !reflect.DeepEqual(again, got) {
+				t.Errorf("repeated needsHuman changed %+v to %+v", got, again)
+			}
 			for _, part := range tt.message {
 				if !strings.Contains(got.Message, part) {
 					t.Errorf("message %q lacks %q", got.Message, part)

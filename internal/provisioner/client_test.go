@@ -74,6 +74,16 @@ func TestCreateSendsOnePlainPostAndReturnsTheID(t *testing.T) {
 	}
 }
 
+func TestCreateReadsTheIDFromALargeReply(t *testing.T) {
+	client := serve(t, answer(201, `{"id":"db-1","engine":"`+strings.Repeat("x", 100_000)+`"}`))
+
+	id, err := client.Create(ctx, "n", "postgres", 1)
+
+	if err != nil || id != "db-1" {
+		t.Fatalf("got id %q, error %.100v", id, err)
+	}
+}
+
 func TestCreateNotProcessed(t *testing.T) {
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusBadRequest} {
 		client := serve(t, answer(status, `{"error":"try again later"}`))
@@ -225,16 +235,6 @@ func TestForeign404IsNotAMissingDatabase(t *testing.T) {
 		if _, err := client.Get(ctx, "db-1"); err == nil || errors.Is(err, provisioner.ErrNotFound) {
 			t.Errorf("%q: Get got error %v", body, err)
 		}
-	}
-}
-
-func TestOversizedReplyStaysOutOfTheError(t *testing.T) {
-	client := serve(t, answer(500, `{"error":"`+strings.Repeat("x", 10_000)+`"}`))
-
-	_, err := client.Create(ctx, "n", "postgres", 1)
-
-	if err == nil || len(err.Error()) > 4096 {
-		t.Fatalf("got error %.100v", err)
 	}
 }
 

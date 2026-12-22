@@ -2,7 +2,10 @@ IMAGE   := provisioner:latest
 CLUSTER := take-home
 PORT    := 8080
 
-.PHONY: up down cluster provisioner provisioner-local reset logs check
+# Run from source, so the generator never becomes a dependency of the module.
+CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
+
+.PHONY: up down cluster provisioner provisioner-local reset logs check generate
 
 up: cluster provisioner
 
@@ -35,3 +38,6 @@ check:
 down:
 	@docker rm -f provisioner >/dev/null 2>&1 || true
 	@kind delete cluster --name $(CLUSTER)
+
+generate:
+	@$(CONTROLLER_GEN) object paths=./api/...

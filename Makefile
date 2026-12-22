@@ -5,7 +5,7 @@ PORT    := 8080
 # Run from source, so the generator never becomes a dependency of the module.
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
 
-.PHONY: up down cluster provisioner provisioner-local reset logs check generate install
+.PHONY: up down cluster provisioner provisioner-local reset logs check generate install run test
 
 up: cluster provisioner
 
@@ -44,3 +44,9 @@ generate:
 
 install:
 	@kubectl apply -f config/crd
+
+run:
+	@go run . -api-url http://localhost:$(PORT)
+
+test:
+	@go test ./...

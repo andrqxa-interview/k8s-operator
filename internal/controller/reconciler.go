@@ -48,6 +48,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	switch chooseAction(db) {
 	case actionCreate:
 		return r.create(ctx, db)
+	case actionObserve:
+		return r.observe(ctx, db)
 	}
 	return r.report(ctx, db, needsHuman(db))
 }
@@ -96,6 +98,18 @@ func (r *Reconciler) saveID(ctx context.Context, db *v1alpha1.ManagedDatabase, i
 		case <-time.After(delay):
 		}
 	}
+}
+
+func (r *Reconciler) observe(ctx context.Context, db *v1alpha1.ManagedDatabase) (reconcile.Result, error) {
+	found, err := r.API.Get(ctx, db.Status.DatabaseID)
+	switch {
+	case errors.Is(err, provisioner.ErrNotFound):
+		return r.report(ctx, db, gone(db.Status))
+	case err != nil:
+		// The last known state stays until the API answers.
+		return reconcile.Result{}, err
+	}
+	return r.report(ctx, db, observed(db.Status, found))
 }
 
 // report saves a changed status and schedules the next look at the resource.

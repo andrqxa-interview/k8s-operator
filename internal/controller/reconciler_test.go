@@ -211,3 +211,70 @@ func TestShutdownDuringPostKeepsTheID(t *testing.T) {
 	}
 	w.expect(v1alpha1.StateProvisioning, "db-1")
 }
+
+// ready returns a world whose database has reached Ready.
+func ready(t *testing.T) *world {
+	w := newWorld(t)
+	w.mustReconcile()
+	w.mustReconcile()
+	w.mustReconcile()
+	w.expect(v1alpha1.StateReady, "db-1")
+	return w
+}
+
+func TestObserve(t *testing.T) {
+	w := newWorld(t)
+	w.mustReconcile()
+	if result := w.mustReconcile(); result.RequeueAfter != 5*time.Second {
+		t.Errorf("requeue after %v", result.RequeueAfter)
+	}
+	w.expect(v1alpha1.StateProvisioning, "db-1")
+	if result := w.mustReconcile(); result.RequeueAfter != time.Minute {
+		t.Errorf("requeue after %v", result.RequeueAfter)
+	}
+	if got := w.expect(v1alpha1.StateReady, "db-1"); got.Endpoint != "db-1:5432" {
+		t.Errorf("endpoint %q", got.Endpoint)
+	}
+}
+
+func TestStableResourceIsNotWritten(t *testing.T) {
+	w := ready(t)
+	w.calls = nil
+	w.mustReconcile()
+	if w.count("update", "status update", "status patch", "POST") != 0 {
+		t.Errorf("calls %v", w.calls)
+	}
+}
+
+func TestFailedReadKeepsTheStatus(t *testing.T) {
+	w := ready(t)
+	before := w.resource().ResourceVersion
+	w.fail("GET", 1, errBoom)
+	if result, err := w.reconcile(); !errors.Is(err, errBoom) || result.RequeueAfter != 0 {
+		t.Errorf("result %+v, error %v", result, err)
+	}
+	if got := w.resource().ResourceVersion; got != before {
+		t.Errorf("resource written: version %s, was %s", got, before)
+	}
+}
+
+func TestLostDatabaseIsNotRecreated(t *testing.T) {
+	w := ready(t)
+	delete(w.api.live, "db-1")
+	w.mustReconcile()
+	w.mustReconcile()
+	w.expect(v1alpha1.StateFailed, "db-1")
+	if w.count("POST") != 1 {
+		t.Errorf("calls %v", w.calls)
+	}
+}
+
+func TestFailedStatusWriteIsReturned(t *testing.T) {
+	w := newWorld(t)
+	w.mustReconcile()
+	w.mustReconcile()
+	w.fail("status update", 1, errConflict)
+	if result, err := w.reconcile(); !apierrors.IsConflict(err) || result.RequeueAfter != 0 {
+		t.Errorf("result %+v, error %v", result, err)
+	}
+}

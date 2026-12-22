@@ -47,3 +47,18 @@ func TestChooseAction(t *testing.T) {
 		}
 	}
 }
+
+func TestRecheckAfter(t *testing.T) {
+	want := map[v1alpha1.State]time.Duration{
+		v1alpha1.StateProvisioning: 5 * time.Second,
+		v1alpha1.StateReady:        time.Minute,
+		v1alpha1.StateFailed:       time.Minute,
+		v1alpha1.StateUnknown:      time.Minute,
+		v1alpha1.StateDeleting:     time.Minute,
+	}
+	for state, delay := range want {
+		if got := recheckAfter(state); got != delay {
+			t.Errorf("%s: %v, want %v", state, got, delay)
+		}
+	}
+}

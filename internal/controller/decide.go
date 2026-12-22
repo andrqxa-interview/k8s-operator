@@ -1,7 +1,11 @@
 // Package controller keeps ManagedDatabase resources in step with the provisioning API.
 package controller
 
-import "managed-database-operator/api/v1alpha1"
+import (
+	"time"
+
+	"managed-database-operator/api/v1alpha1"
+)
 
 type action int
 
@@ -26,4 +30,11 @@ func chooseAction(db *v1alpha1.ManagedDatabase) action {
 		return actionRelease
 	}
 	return actionCreate
+}
+
+func recheckAfter(state v1alpha1.State) time.Duration {
+	if state == v1alpha1.StateProvisioning {
+		return 5 * time.Second
+	}
+	return time.Minute
 }

@@ -18,7 +18,7 @@ const (
 	// Dial times out first: a failed dial proves that nothing was sent.
 	dialTimeout    = 3 * time.Second
 	requestTimeout = 10 * time.Second
-	maxReplyBytes  = 1 << 16
+	maxReplyBytes  = 1 << 12
 )
 
 var (

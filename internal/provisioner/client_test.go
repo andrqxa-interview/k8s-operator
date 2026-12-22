@@ -228,6 +228,16 @@ func TestForeign404IsNotAMissingDatabase(t *testing.T) {
 	}
 }
 
+func TestOversizedReplyStaysOutOfTheError(t *testing.T) {
+	client := serve(t, answer(500, `{"error":"`+strings.Repeat("x", 10_000)+`"}`))
+
+	_, err := client.Create(ctx, "n", "postgres", 1)
+
+	if err == nil || len(err.Error()) > 4096 {
+		t.Fatalf("got error %.100v", err)
+	}
+}
+
 func TestIDCannotLeaveItsPathSegment(t *testing.T) {
 	var path string
 	client := serve(t, func(w http.ResponseWriter, r *http.Request) {

@@ -99,6 +99,9 @@ func (c *Client) Get(ctx context.Context, id string) (Database, error) {
 	if err != nil {
 		return Database{}, err
 	}
+	if answer.noSuchDatabase() {
+		return Database{}, ErrNotFound
+	}
 	switch answer.status {
 	case http.StatusOK:
 		var db Database
@@ -106,8 +109,6 @@ func (c *Client) Get(ctx context.Context, id string) (Database, error) {
 			return Database{}, fmt.Errorf("provisioning API sent an unreadable database: %w", err)
 		}
 		return db, nil
-	case http.StatusNotFound:
-		return Database{}, ErrNotFound
 	}
 	return Database{}, answer.failure()
 }
@@ -117,7 +118,7 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if answer.status == http.StatusNoContent || answer.status == http.StatusNotFound {
+	if answer.status == http.StatusNoContent || answer.noSuchDatabase() {
 		return nil
 	}
 	return answer.failure()
@@ -128,15 +129,26 @@ type reply struct {
 	body   []byte
 }
 
-func (r reply) failure() error {
+// apiError is empty unless the body is the API's own error reply.
+func (r reply) apiError() string {
 	var failure struct {
 		Error string `json:"error"`
 	}
 	_ = json.Unmarshal(r.body, &failure)
-	if failure.Error == "" {
-		failure.Error = http.StatusText(r.status)
+	return failure.Error
+}
+
+// A router's 404 must not pass for a missing database: Delete would orphan it.
+func (r reply) noSuchDatabase() bool {
+	return r.status == http.StatusNotFound && r.apiError() != ""
+}
+
+func (r reply) failure() error {
+	message := r.apiError()
+	if message == "" {
+		message = http.StatusText(r.status)
 	}
-	return fmt.Errorf("provisioning API answered %d: %s", r.status, failure.Error)
+	return fmt.Errorf("provisioning API answered %d: %s", r.status, message)
 }
 
 func (c *Client) sendByID(ctx context.Context, method, id string) (reply, error) {

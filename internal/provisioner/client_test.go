@@ -187,21 +187,44 @@ func TestGetTellsAMissingDatabaseFromAFailure(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
-	cases := map[int]bool{204: true, 404: true, 200: false, 500: false, 503: false}
-	for status, deleted := range cases {
+	cases := []struct {
+		status  int
+		body    string
+		deleted bool
+	}{
+		{204, "", true},
+		{404, `{"error":"no such database"}`, true},
+		{200, "", false},
+		{500, "", false},
+		{503, `{"error":"later"}`, false},
+	}
+	for _, c := range cases {
 		client := serve(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodDelete || r.URL.Path != "/databases/db-1" {
 				t.Errorf("got %s %s", r.Method, r.URL.Path)
 			}
-			w.WriteHeader(status)
+			answer(c.status, c.body)(w, r)
 		})
 
-		if err := client.Delete(ctx, "db-1"); (err == nil) != deleted {
-			t.Errorf("%d: got error %v", status, err)
+		if err := client.Delete(ctx, "db-1"); (err == nil) != c.deleted {
+			t.Errorf("%d: got error %v", c.status, err)
 		}
 	}
 	if err := unreachable(t).Delete(ctx, "db-1"); err == nil {
 		t.Error("unreachable API reported as deleted")
+	}
+}
+
+func TestForeign404IsNotAMissingDatabase(t *testing.T) {
+	for _, body := range []string{"404 page not found\n", "", `{}`, `{"error":""}`} {
+		client := serve(t, answer(404, body))
+
+		if err := client.Delete(ctx, "db-1"); err == nil {
+			t.Errorf("%q: Delete reported success", body)
+		}
+		if _, err := client.Get(ctx, "db-1"); err == nil || errors.Is(err, provisioner.ErrNotFound) {
+			t.Errorf("%q: Get got error %v", body, err)
+		}
 	}
 }
 

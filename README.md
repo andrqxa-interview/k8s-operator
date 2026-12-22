@@ -38,20 +38,21 @@ The API fails on purpose, so `wait` can time out: check `STATE`. `delete` waits 
 
 This applies when the status has no `databaseID`: the operator cannot tell whether the create worked, and will not try again by itself. It works the same while the resource is being deleted.
 
-First search for the database by name. This is a support tool for humans; the operator never calls it.
+First search for the database by name. This is a support tool for humans; the operator never calls it. For a resource outside the current namespace, add `-n <namespace>` to every `kubectl` command here.
 
 ```sh
-NAME="default-orders-$(kubectl get manageddatabase orders -o jsonpath='{.metadata.uid}')"
+NAME="$(kubectl get manageddatabase orders -o jsonpath='{.metadata.namespace}-{.metadata.name}-{.metadata.uid}')" &&
+echo "searching for $NAME" &&
 curl -fsS http://localhost:8080/_debug/databases | grep -o "{[^{}]*\"name\":\"$NAME\"[^{}]*}"
 ```
 
-**The database exists** (a line is printed): record its `id`. Check that the name matches, because deleting the resource deletes that database.
+**The database exists** (a JSON line follows the name): record its `id`. Check that the name matches, because deleting the resource deletes that database.
 
 ```sh
 kubectl patch manageddatabase orders --subresource=status --type=merge -p '{"status":{"databaseID":"db-xxxxxxxx"}}'
 ```
 
-**The database does not exist** (nothing is printed, and `curl` reports no error): remove the marker, and the operator creates it (or, if the resource is being deleted, releases it).
+**The database does not exist** (only the name is printed, with no error): remove the marker, `status.createAttemptedAt`, and the operator creates it (or, if the resource is being deleted, releases it).
 
 ```sh
 kubectl patch manageddatabase orders --subresource=status --type=merge -p '{"status":{"createAttemptedAt":null}}'

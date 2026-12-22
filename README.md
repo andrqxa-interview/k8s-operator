@@ -24,7 +24,7 @@ kubectl delete -f config/samples/orders.yaml
 make test
 ```
 
-The API fails on purpose, so `wait` can time out: check `STATE`. `delete` waits while the resource is `Unknown` or deletion keeps failing.
+The API fails on purpose, so `wait` can time out: check `STATE`. `delete` waits while the resource is `Unknown` without a `databaseID`, or deletion keeps failing.
 
 | STATE | Meaning |
 |---|---|
@@ -43,14 +43,16 @@ First search for the database by name. This is a support tool for humans; the op
 ```sh
 NAME="$(kubectl get manageddatabase orders -o jsonpath='{.metadata.namespace}-{.metadata.name}-{.metadata.uid}')" &&
 echo "searching for $NAME" &&
-curl -fsS http://localhost:8080/_debug/databases | grep -o "{[^{}]*\"name\":\"$NAME\"[^{}]*}"
+curl -fsS http://localhost:8080/_debug/databases | tr '{' '\n' | grep -F "\"name\":\"$NAME\""
 ```
 
-**The database exists** (a JSON line follows the name): record its `id`. Check that the name matches, because deleting the resource deletes that database.
+**The database exists** (a line with its `id` follows the name): record its `id`. Check that the name matches, because deleting the resource deletes that database.
 
 ```sh
 kubectl patch manageddatabase orders --subresource=status --type=merge -p '{"status":{"databaseID":"db-xxxxxxxx"}}'
 ```
+
+If `STATE` then becomes `Failed` with "no longer exists" in the message, the ID is probably wrong: patch again with the right one before deleting the resource, or the database is left behind. A resource already being deleted is released on a wrong ID with no chance to fix it, so check the ID first.
 
 **The database does not exist** (only the name is printed, with no error): remove the marker, `status.createAttemptedAt`, and the operator creates it (or, if the resource is being deleted, releases it).
 

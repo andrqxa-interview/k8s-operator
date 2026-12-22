@@ -23,7 +23,7 @@ My case to the owning team: it is optional, so existing clients keep working; ev
 
 ## c. Deletion that keeps failing
 
-The finalizer stays, with no time limit. Giving up would leave an untracked database that somebody may pay for. Retries back off to one per minute; `STATE` shows `Deleting` and the message shows the error. An `Unknown` resource is held too, until a human resolves it.
+The finalizer stays, with no time limit. Giving up would leave an untracked database that somebody may pay for. Retries back off to one per minute; `STATE` shows `Deleting` and the message shows the error. An `Unknown` resource without a `databaseID` is held too, until a human resolves it.
 
 Escape hatch: remove the finalizer by hand, accepting that the database may stay.
 

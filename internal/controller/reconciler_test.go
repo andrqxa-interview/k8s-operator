@@ -278,3 +278,135 @@ func TestFailedStatusWriteIsReturned(t *testing.T) {
 		t.Errorf("result %+v, error %v", result, err)
 	}
 }
+
+// edit changes the status by hand, as the recovery from Unknown does.
+func (w *world) edit(change func(*v1alpha1.ManagedDatabaseStatus)) {
+	w.t.Helper()
+	db := w.resource()
+	change(&db.Status)
+	if err := w.store.Status().Update(context.Background(), db); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) delete() {
+	w.t.Helper()
+	if err := w.store.Delete(context.Background(), w.resource()); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestDeleteRemovesTheDatabase(t *testing.T) {
+	w := ready(t)
+	w.delete()
+	if result := w.mustReconcile(); result.RequeueAfter != 0 {
+		t.Errorf("requeue after %v", result.RequeueAfter)
+	}
+	if w.resource() != nil || len(w.api.live) != 0 {
+		t.Errorf("resource %+v, databases %v", w.resource(), w.api.live)
+	}
+}
+
+func TestFailedDeleteKeepsTheFinalizer(t *testing.T) {
+	w := ready(t)
+	w.delete()
+	w.fail("DELETE", 3, errBoom)
+	for range 3 {
+		if _, err := w.reconcile(); !errors.Is(err, errBoom) {
+			t.Fatalf("error %v", err)
+		}
+		got := w.expect(v1alpha1.StateDeleting, "db-1")
+		if len(w.resource().Finalizers) != 1 || !strings.Contains(got.Message, "boom") {
+			t.Fatalf("finalizers %v, status %+v", w.resource().Finalizers, got)
+		}
+	}
+	w.mustReconcile()
+	if w.resource() != nil || len(w.api.live) != 0 {
+		t.Errorf("resource %+v, databases %v", w.resource(), w.api.live)
+	}
+}
+
+func TestForeignFinalizerStays(t *testing.T) {
+	w := newWorld(t)
+	db := w.resource()
+	db.Finalizers = []string{"other.example.com/keep"}
+	if err := w.store.Update(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	w.mustReconcile()
+	w.delete()
+	w.mustReconcile()
+	if got := w.resource().Finalizers; len(got) != 1 || got[0] != "other.example.com/keep" {
+		t.Fatalf("finalizers %v", got)
+	}
+	w.calls = nil
+	w.mustReconcile()
+	if w.count("update") != 0 {
+		t.Errorf("calls %v", w.calls)
+	}
+}
+
+func TestDeleteBeforeAnyAttemptReleases(t *testing.T) {
+	w := newWorld(t)
+	w.fail("status update", 1, errBoom)
+	if _, err := w.reconcile(); err == nil {
+		t.Fatal("no error")
+	}
+	w.delete()
+	if result := w.mustReconcile(); result.RequeueAfter != 0 || w.resource() != nil || w.count("POST", "DELETE") != 0 {
+		t.Errorf("result %+v, calls %v", result, w.calls)
+	}
+}
+
+// unknown returns a world whose only POST made a database that the operator does not know.
+func unknown(t *testing.T, deleting bool) *world {
+	w := newWorld(t)
+	w.api.replies = []error{errBoom}
+	w.mustReconcile()
+	if deleting {
+		w.delete()
+	}
+	w.calls = nil
+	if result := w.mustReconcile(); result.RequeueAfter != time.Minute {
+		t.Errorf("requeue after %v", result.RequeueAfter)
+	}
+	w.expect(v1alpha1.StateUnknown, "")
+	if len(w.resource().Finalizers) != 1 || w.count("update", "status update", "POST", "GET", "DELETE") != 0 {
+		t.Errorf("finalizers %v, calls %v", w.resource().Finalizers, w.calls)
+	}
+	return w
+}
+
+func TestRecoveryWithTheFoundID(t *testing.T) {
+	found := func(s *v1alpha1.ManagedDatabaseStatus) { s.DatabaseID = "db-1" }
+
+	w := unknown(t, false)
+	w.edit(found)
+	w.mustReconcile()
+	w.mustReconcile()
+	w.expect(v1alpha1.StateReady, "db-1")
+
+	w = unknown(t, true)
+	w.edit(found)
+	w.mustReconcile()
+	if w.resource() != nil || len(w.api.live) != 0 {
+		t.Errorf("resource %+v, databases %v", w.resource(), w.api.live)
+	}
+}
+
+func TestRecoveryWithoutADatabase(t *testing.T) {
+	absent := func(s *v1alpha1.ManagedDatabaseStatus) { s.CreateAttemptedAt = nil }
+
+	w := unknown(t, false)
+	delete(w.api.live, "db-1")
+	w.edit(absent)
+	w.mustReconcile()
+	w.expect(v1alpha1.StateProvisioning, "db-2")
+
+	w = unknown(t, true)
+	w.edit(absent)
+	w.mustReconcile()
+	if w.resource() != nil || w.count("POST", "DELETE") != 0 {
+		t.Errorf("calls %v", w.calls)
+	}
+}

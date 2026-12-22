@@ -50,6 +50,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return r.create(ctx, db)
 	case actionObserve:
 		return r.observe(ctx, db)
+	case actionDelete:
+		return reconcile.Result{}, r.delete(ctx, db)
+	case actionRelease:
+		return reconcile.Result{}, r.release(ctx, db)
 	}
 	return r.report(ctx, db, needsHuman(db))
 }
@@ -110,6 +114,22 @@ func (r *Reconciler) observe(ctx context.Context, db *v1alpha1.ManagedDatabase) 
 		return reconcile.Result{}, err
 	}
 	return r.report(ctx, db, observed(db.Status, found))
+}
+
+func (r *Reconciler) delete(ctx context.Context, db *v1alpha1.ManagedDatabase) error {
+	if err := r.API.Delete(ctx, db.Status.DatabaseID); err != nil {
+		// The finalizer stays for as long as the database may exist.
+		_, saveErr := r.report(ctx, db, deleteFailed(db.Status, err))
+		return errors.Join(err, saveErr)
+	}
+	return r.release(ctx, db)
+}
+
+func (r *Reconciler) release(ctx context.Context, db *v1alpha1.ManagedDatabase) error {
+	if !controllerutil.RemoveFinalizer(db, finalizer) {
+		return nil
+	}
+	return r.Client.Update(ctx, db)
 }
 
 // report saves a changed status and schedules the next look at the resource.

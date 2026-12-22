@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,7 +76,7 @@ func TestCreateSendsOnePlainPostAndReturnsTheID(t *testing.T) {
 }
 
 func TestCreateReadsTheIDFromALargeReply(t *testing.T) {
-	client := serve(t, answer(201, `{"id":"db-1","engine":"`+strings.Repeat("x", 100_000)+`"}`))
+	client := serve(t, answer(201, `{"id":"db-1","engine":"`+strings.Repeat("x", 1<<20-100)+`"}`))
 
 	id, err := client.Create(ctx, "n", "postgres", 1)
 
@@ -112,6 +113,16 @@ func TestCreateOutcomeUnknown(t *testing.T) {
 		http.Redirect(w, r, "/databases", http.StatusTemporaryRedirect)
 	}
 	drop := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+	reset := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.(*net.TCPConn).SetLinger(0)
+		_ = conn.Close()
+	}
 	release := make(chan struct{})
 	hang := func(http.ResponseWriter, *http.Request) { <-release }
 
@@ -121,6 +132,10 @@ func TestCreateOutcomeUnknown(t *testing.T) {
 	}{
 		"lost response":        {answer(500, `{"error":"internal error"}`), "internal error"},
 		"error without a body": {answer(502, ""), "Bad Gateway"},
+		"gateway timeout":      {answer(504, ""), "504"},
+		"too many requests":    {answer(429, ""), "429"},
+		"conflict":             {answer(409, ""), "409"},
+		"connection reset":     {reset, "connection reset"},
 		"unexpected success":   {answer(200, `{"id":"db-1"}`), "200"},
 		"redirect":             {redirect, "307"},
 		"dropped connection":   {drop, "EOF"},

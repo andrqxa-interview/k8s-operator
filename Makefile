@@ -5,7 +5,7 @@ PORT    := 8080
 # Run from source, so the generator never becomes a dependency of the module.
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
 
-.PHONY: up down cluster provisioner provisioner-local reset logs check generate
+.PHONY: up down cluster provisioner provisioner-local reset logs check generate install
 
 up: cluster provisioner
 
@@ -40,4 +40,7 @@ down:
 	@kind delete cluster --name $(CLUSTER)
 
 generate:
-	@$(CONTROLLER_GEN) object paths=./api/...
+	@$(CONTROLLER_GEN) object crd paths=./api/... output:crd:dir=config/crd
+
+install:
+	@kubectl apply -f config/crd

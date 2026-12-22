@@ -1,0 +1,114 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: manageddatabases.demo.example.com
+spec:
+  group: demo.example.com
+  names:
+    kind: ManagedDatabase
+    listKind: ManagedDatabaseList
+    plural: manageddatabases
+    singular: manageddatabase
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.engine
+      name: Engine
+      type: string
+    - jsonPath: .spec.sizeGB
+      name: Size
+      type: integer
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.endpoint
+      name: Endpoint
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ManagedDatabase is a database in the external provisioning API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ManagedDatabaseSpec is the database a user orders.
+            properties:
+              engine:
+                description: Engine is the database engine, for example postgres.
+                minLength: 1
+                type: string
+              sizeGB:
+                description: SizeGB is the storage size in gigabytes.
+                minimum: 1
+                type: integer
+            required:
+            - engine
+            - sizeGB
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable because the provisioning API cannot change
+                a database; delete this resource (this destroys the data) and create
+                a new one
+              rule: self == oldSelf
+          status:
+            description: ManagedDatabaseStatus is what the operator knows about the
+              external database.
+            properties:
+              createAttemptedAt:
+                description: |-
+                  CreateAttemptedAt is set before a create request is sent. While it is set
+                  without a databaseID, a database may exist and no other one is requested.
+                format: date-time
+                type: string
+              databaseID:
+                description: DatabaseID identifies the database in the provisioning
+                  API.
+                type: string
+              endpoint:
+                description: Endpoint is the address to connect to, set only when
+                  the state is Ready.
+                type: string
+              message:
+                description: Message explains the state and says what a human has
+                  to do, if anything.
+                type: string
+              state:
+                description: State is the last known state of the database.
+                enum:
+                - Provisioning
+                - Ready
+                - Failed
+                - Unknown
+                - Deleting
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

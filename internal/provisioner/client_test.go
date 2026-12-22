@@ -16,7 +16,6 @@ import (
 
 var ctx = context.Background()
 
-// serve starts an API that answers every request with handler and returns a client for it.
 func serve(t *testing.T, handler http.HandlerFunc) *provisioner.Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
@@ -149,6 +148,91 @@ func TestCreateOutcomeUnknown(t *testing.T) {
 	}
 }
 
+func TestGetReturnsTheDatabase(t *testing.T) {
+	client := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/databases/db-1" {
+			t.Errorf("got %s %s", r.Method, r.URL.Path)
+		}
+		answer(200, `{"id":"db-1","state":"READY","endpoint":"db-1.db.internal:5432"}`)(w, r)
+	})
+
+	got, err := client.Get(ctx, "db-1")
+
+	want := provisioner.Database{State: provisioner.StateReady, Endpoint: "db-1.db.internal:5432"}
+	if err != nil || got != want {
+		t.Fatalf("got %+v, error %v", got, err)
+	}
+}
+
+func TestGetTellsAMissingDatabaseFromAFailure(t *testing.T) {
+	cases := map[string]struct {
+		client  *provisioner.Client
+		missing bool
+	}{
+		"not found":   {serve(t, answer(404, `{"error":"no such database"}`)), true},
+		"unavailable": {serve(t, answer(503, `{"error":"later"}`)), false},
+		"broken body": {serve(t, answer(200, `{`)), false},
+		"unreachable": {unreachable(t), false},
+	}
+	for name, c := range cases {
+		got, err := c.client.Get(ctx, "db-1")
+
+		if err == nil || errors.Is(err, provisioner.ErrNotFound) != c.missing {
+			t.Errorf("%s: got error %v", name, err)
+		}
+		if got != (provisioner.Database{}) {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+func TestDelete(t *testing.T) {
+	cases := map[int]bool{204: true, 404: true, 200: false, 500: false, 503: false}
+	for status, deleted := range cases {
+		client := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodDelete || r.URL.Path != "/databases/db-1" {
+				t.Errorf("got %s %s", r.Method, r.URL.Path)
+			}
+			w.WriteHeader(status)
+		})
+
+		if err := client.Delete(ctx, "db-1"); (err == nil) != deleted {
+			t.Errorf("%d: got error %v", status, err)
+		}
+	}
+	if err := unreachable(t).Delete(ctx, "db-1"); err == nil {
+		t.Error("unreachable API reported as deleted")
+	}
+}
+
+func TestIDCannotLeaveItsPathSegment(t *testing.T) {
+	var path string
+	client := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.EscapedPath()
+		w.WriteHeader(204)
+	})
+
+	if err := client.Delete(ctx, "../_debug/databases?x"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "/databases/..%2F_debug%2Fdatabases%3Fx"; path != want {
+		t.Fatalf("got path %s", path)
+	}
+}
+
+func TestEmptyIDIsNeverSent(t *testing.T) {
+	client := serve(t, func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("got %s %s", r.Method, r.URL.Path)
+	})
+
+	if _, err := client.Get(ctx, ""); err == nil || errors.Is(err, provisioner.ErrNotFound) {
+		t.Errorf("Get: got error %v", err)
+	}
+	if err := client.Delete(ctx, ""); err == nil {
+		t.Error("Delete reported success")
+	}
+}
+
 func TestNewAcceptsOnlyAnHTTPURL(t *testing.T) {
 	for _, url := range []string{"", "localhost:8080", "ftp://host", "http://", "http://[::1"} {
 		if client, err := provisioner.New(url); err == nil || client != nil {
@@ -159,5 +243,19 @@ func TestNewAcceptsOnlyAnHTTPURL(t *testing.T) {
 		if _, err := provisioner.New(url); err != nil {
 			t.Errorf("%q: %v", url, err)
 		}
+	}
+}
+
+func TestBaseURLMayEndWithASlash(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/databases/db-1" {
+			t.Errorf("got path %s", r.URL.Path)
+		}
+		w.WriteHeader(204)
+	}))
+	t.Cleanup(server.Close)
+
+	if err := newClient(t, server.URL+"/").Delete(ctx, "db-1"); err != nil {
+		t.Fatal(err)
 	}
 }

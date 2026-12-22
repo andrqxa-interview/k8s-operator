@@ -1,4 +1,3 @@
-// Package provisioner is the HTTP client of the database provisioning API.
 package provisioner
 
 import (
@@ -16,48 +15,56 @@ import (
 )
 
 const (
-	// The dial timeout is the shorter one, so that an unreachable API fails while
-	// dialling, which proves that nothing was sent.
+	// Dial times out first: a failed dial proves that nothing was sent.
 	dialTimeout    = 3 * time.Second
 	requestTimeout = 10 * time.Second
 	maxReplyBytes  = 1 << 16
 )
 
 var (
-	// ErrNotProcessed means a create request certainly created nothing. Every other
-	// error of Create leaves the outcome unknown.
+	// Certainly nothing was created; any other Create error means "unknown".
 	ErrNotProcessed = errors.New("request was not processed")
+	ErrNotFound     = errors.New("no such database")
 )
 
-// Client calls the provisioning API.
+type State string
+
+const (
+	StateProvisioning State = "PROVISIONING"
+	StateReady        State = "READY"
+	StateFailed       State = "FAILED"
+)
+
+type Database struct {
+	State    State  `json:"state"`
+	Endpoint string `json:"endpoint"`
+}
+
 type Client struct {
 	baseURL string
 	http    *http.Client
 }
 
-// New returns a client of the API at baseURL.
 func New(baseURL string) (*Client, error) {
-	// A URL that cannot be requested would otherwise leave every create "unknown".
+	// A bad URL would otherwise leave every create "unknown".
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("provisioning API URL %q is not an http(s) URL", baseURL)
 	}
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{
 		Timeout: requestTimeout,
-		// Following a 307 would send the POST a second time.
+		// Following a 307 would send the POST twice.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext,
-			// A POST on a connection the server has just closed fails with an
-			// outcome we could not tell.
+			// A POST on a stale connection fails with an unknown outcome.
 			DisableKeepAlives: true,
 		},
 	}}, nil
 }
 
-// Create asks for a new database and returns its ID. It sends at most one POST.
 func (c *Client) Create(ctx context.Context, name, engine string, sizeGB int) (string, error) {
-	// Marshalling strings and an int cannot fail.
+	// Cannot fail: only strings and an int.
 	body, _ := json.Marshal(struct {
 		Name   string `json:"name"`
 		Engine string `json:"engine"`
@@ -87,7 +94,35 @@ func (c *Client) Create(ctx context.Context, name, engine string, sizeGB int) (s
 	return "", answer.failure()
 }
 
-// reply is an answer of the API, whatever its status.
+func (c *Client) Get(ctx context.Context, id string) (Database, error) {
+	answer, err := c.sendByID(ctx, http.MethodGet, id)
+	if err != nil {
+		return Database{}, err
+	}
+	switch answer.status {
+	case http.StatusOK:
+		var db Database
+		if err := json.Unmarshal(answer.body, &db); err != nil {
+			return Database{}, fmt.Errorf("provisioning API sent an unreadable database: %w", err)
+		}
+		return db, nil
+	case http.StatusNotFound:
+		return Database{}, ErrNotFound
+	}
+	return Database{}, answer.failure()
+}
+
+func (c *Client) Delete(ctx context.Context, id string) error {
+	answer, err := c.sendByID(ctx, http.MethodDelete, id)
+	if err != nil {
+		return err
+	}
+	if answer.status == http.StatusNoContent || answer.status == http.StatusNotFound {
+		return nil
+	}
+	return answer.failure()
+}
+
 type reply struct {
 	status int
 	body   []byte
@@ -97,7 +132,6 @@ func (r reply) failure() error {
 	var failure struct {
 		Error string `json:"error"`
 	}
-	// A body that is not the API's JSON leaves Error empty.
 	_ = json.Unmarshal(r.body, &failure)
 	if failure.Error == "" {
 		failure.Error = http.StatusText(r.status)
@@ -105,8 +139,16 @@ func (r reply) failure() error {
 	return fmt.Errorf("provisioning API answered %d: %s", r.status, failure.Error)
 }
 
+func (c *Client) sendByID(ctx context.Context, method, id string) (reply, error) {
+	if id == "" {
+		return reply{}, errors.New("database ID is empty")
+	}
+	// A human can type the ID into the status.
+	return c.send(ctx, method, "/databases/"+url.PathEscape(id), nil)
+}
+
 func (c *Client) send(ctx context.Context, method, path string, body []byte) (reply, error) {
-	// Cannot fail: New checked the URL, the method is a constant.
+	// Cannot fail: New checked the URL and the ID is escaped.
 	req, _ := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)

@@ -1,0 +1,70 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+/provisioner/provisioner
+
+# Test binaries and coverage
+*.test
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Go workspace
+go.work
+go.work.sum
+
+# Dependency vendoring (uncomment if not committing vendor/)
+# vendor/
+
+# Env / secrets
+.env
+.env.*
+*.kubeconfig
+kubeconfig
+
+# ===== IDE / Editors =====
+
+# JetBrains (GoLand, IntelliJ)
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# VS Code
+.vscode/.
+*.code-workspace
+.history/
+
+# Vim / Neovim
+*.swp
+*.swo
+*.swn
+*.un~
+*~
+[._]*.s[a-v][a-z]
+!*.svg
+[._]sw[a-p]
+Session.vim
+Sessionx.vim
+.netrwhist
+tags
+.nvimlog
+.nvim.lua
+.nvimrc
+.exrc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# AI
+.claude/
+.metrics/
+target/

@@ -58,6 +58,7 @@ spec:
             properties:
               engine:
                 description: Engine is the database engine, for example postgres.
+                maxLength: 63
                 minLength: 1
                 type: string
               sizeGB:

@@ -18,6 +18,7 @@ const (
 type ManagedDatabaseSpec struct {
 	// Engine is the database engine, for example postgres.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Engine string `json:"engine"`
 
 	// SizeGB is the storage size in gigabytes.
